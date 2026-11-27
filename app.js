@@ -518,6 +518,19 @@ function jobPhotosSection(o) {
     }).join('')}</div></div>`;
 }
 
+function deliveryBadge(dateStr, finished = false) {
+  if (!dateStr || finished) return null;
+  const target = new Date(dateStr.length === 10 ? dateStr + 'T12:00:00' : dateStr);
+  if (Number.isNaN(target.getTime())) return null;
+  const now = new Date();
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+  const diff = Math.round((target - todayMid) / 86400000);
+  if (diff < 0) return { text: `Retraso ${Math.abs(diff)} ${Math.abs(diff) === 1 ? 'día' : 'días'}`, cls: 'bad' };
+  if (diff === 0) return { text: 'Entrega hoy', cls: 'warn' };
+  if (diff <= 5) return { text: `Faltan ${diff} ${diff === 1 ? 'día' : 'días'}`, cls: 'warn' };
+  return { text: `Faltan ${diff} días`, cls: 'neutral' };
+}
+
 function viewObra() {
   const o = visibleJobs().find(item => item.id === state.detailId);
   const back = `<a class="icon-btn" href="#/obras" aria-label="Volver">${I.back}</a>`;
@@ -530,19 +543,26 @@ function viewObra() {
   const sortedExtras = sortExtrasPendingFirst(o.extras);
   const m = money(o);
   const progressPct = pct(o);
+  const isFinished = o.fases.length > 0 && progressPct === 100;
+  const eta = deliveryBadge(o.fecha_fin_prevista, isFinished);
   const eyebrow = o.fases.length
-    ? (progressPct === 100 ? 'Obra terminada' : phase ? `Paso ${done + 1} de ${o.fases.length} · En curso` : `${done} de ${o.fases.length} pasos`)
+    ? (isFinished ? 'Obra terminada' : phase ? `Paso ${done + 1} de ${o.fases.length} · En curso` : `${done} de ${o.fases.length} pasos`)
     : 'Sin pasos definidos';
+  const orderedFases = [...o.fases].sort((a, b) => a.orden - b.orden);
   return companyPage('obras', header(o.nombre, [o.cliente_nombre, o.direccion].filter(Boolean).join(' · '), back), `
     <section class="card job-hero" aria-label="Resumen de obra">
       <div class="job-hero-top">
         <div class="job-hero-meta">
-          <span class="hero-eyebrow">${esc(eyebrow)}</span>
-          <div class="job-hero-phase">${esc(phase?.nombre || (progressPct === 100 ? 'Lista para entregar' : 'Sin paso activo'))}</div>
+          <div class="hero-label-wrap">
+            <span class="hero-eyebrow">${esc(eyebrow)}</span>
+            ${eta ? `<span class="hero-pill hero-pill-${eta.cls}">${esc(eta.text)}</span>` : ''}
+          </div>
+          <div class="job-hero-phase">${esc(phase?.nombre || (isFinished ? 'Lista para entregar' : 'Sin paso activo'))}</div>
         </div>
         ${o.fases.length ? `<div class="job-hero-pct">${progressPct}%</div>` : ''}
       </div>
-      ${o.fases.length ? `<div class="job-hero-bar"><div style="width:${progressPct}%"></div></div>` : ''}
+      ${orderedFases.length ? `<div class="job-hero-segments" aria-hidden="true">${orderedFases.map(f =>
+        `<span class="job-seg ${f.estado === 'hecha' ? 'is-done' : f === phase ? 'is-current' : ''}"></span>`).join('')}</div>` : ''}
       <div class="hero-kpis">
         <div class="hero-kpi">
           <span class="hero-kpi-label">Pendiente</span>
@@ -559,14 +579,14 @@ function viewObra() {
         ${button(I.copy, 'id="copy-client" aria-label="Copiar enlace" title="Copiar enlace"', 'btn-dark-ghost btn-sm btn-icon-only')}
       </div>` : ''}
     </section>
-    ${o.fases.length && progressPct === 100 && link ? `<div class="card handover"><div class="row-title">Obra terminada</div>
+    ${isFinished && link ? `<div class="card handover"><div class="row-title">Obra terminada</div>
       <p class="row-sub">Mándale a ${esc(firstName(o))} el resumen, ${m.debe ? 'el último cobro ' : ''}y pídele una reseña.</p>
       ${waLink('Entregar obra por WhatsApp', o.cliente_telefono, handoverText(o), 'btn-lima btn-block')}</div>` : ''}
     <div class="action-grid" role="group" aria-label="Acciones de obra">
-      <label class="action-tile quick-photo">${I.photo}<span>Foto</span><input type="file" id="quick-photo" accept="image/*" multiple hidden></label>
-      ${button(`${I.extras}<span>Extra</span>`, 'data-modal="extra"', 'action-tile')}
-      ${button(`${I.pay}<span>Cobro</span>`, 'data-modal="pago"', 'action-tile')}
-      ${button(`${I.note}<span>Diario</span>`, 'data-focus-diary', 'action-tile diary-tile')}
+      <label class="action-tile quick-photo"><span class="tile-ico">${I.photo}</span><span>Foto</span><input type="file" id="quick-photo" accept="image/*" multiple hidden></label>
+      ${button(`<span class="tile-ico">${I.extras}</span><span>Extra</span>`, 'data-modal="extra"', 'action-tile')}
+      ${button(`<span class="tile-ico">${I.pay}</span><span>Cobro</span>`, 'data-modal="pago"', 'action-tile')}
+      ${button(`<span class="tile-ico">${I.note}</span><span>Diario</span>`, 'data-focus-diary', 'action-tile diary-tile')}
     </div>
     ${o.fases.length > 1 ? `<div class="quick-phase"><label for="quick-phase">Las fotos van a</label>
       <select id="quick-phase">${o.fases.map(f => `<option value="${esc(f.id)}" ${f.id === photoPhase(o)?.id ? 'selected' : ''}>${esc(f.nombre)}${f.estado === 'en_curso' ? ' (en curso)' : f.estado === 'hecha' ? ' (terminada)' : ''}</option>`).join('')}</select></div>` : ''}
@@ -722,13 +742,45 @@ function budgetTotals(p) {
 function viewPresupuestos() {
   const o = selected();
   const budgets = budgetsFor(o);
+  const draftCount = budgets.filter(p => p.estado === 'borrador').length;
+  const sentCount = budgets.filter(p => p.estado === 'enviado').length;
+  const accepted = budgets.filter(p => p.estado === 'aceptado');
+  const pendingBudgets = budgets.filter(p => p.estado !== 'aceptado');
+  const acceptedSum = cents(accepted.reduce((t, p) => t + budgetTotals(p).total, 0));
+  const pendingSum = cents(pendingBudgets.reduce((t, p) => t + budgetTotals(p).total, 0));
+  const reusableParts = myParts().length;
   const list = budgets.filter(p => state.budgetFilter === 'all' || p.estado === state.budgetFilter);
-  return companyPage('presupuestos', header('Presupuestos', budgets.length + ' en total'), jobPicker() +
-    filterBar('budget', [['all', 'Todos'], ['borrador', 'Sin mandar'], ['enviado', 'Mandados'], ['aceptado', 'Aceptados']], state.budgetFilter) +
+  const addBtn = o ? button(`${I.plus} Nuevo`, 'data-modal="presupuesto"', 'btn-lima top-new') : '';
+  const hero = o ? `<section class="card hero-card budget-hero" aria-label="Resumen de presupuestos">
+      <div class="hero-top">
+        <div class="hero-label-wrap">
+          <span class="hero-eyebrow">${accepted.length ? 'Aceptado en esta obra' : 'Por aceptar'}</span>
+          <span class="hero-pill ${accepted.length ? 'hero-pill-ok' : 'hero-pill-neutral'}">${accepted.length ? `${accepted.length} ${accepted.length === 1 ? 'aceptado' : 'aceptados'}` : `${budgets.length} ${budgets.length === 1 ? 'presupuesto' : 'presupuestos'}`}</span>
+        </div>
+      </div>
+      <div class="hero-amount">${esc(eur(accepted.length ? acceptedSum : pendingSum))}</div>
+      <div class="hero-kpis">
+        <div class="hero-kpi">
+          <span class="hero-kpi-label">Pendientes</span>
+          <span class="hero-kpi-value">${pendingBudgets.length ? `${pendingBudgets.length} · ${esc(eur(pendingSum))}` : 'Ninguno'}</span>
+        </div>
+        <div class="hero-kpi">
+          <span class="hero-kpi-label">Tus partidas</span>
+          <span class="hero-kpi-value">${reusableParts ? `${reusableParts} guardadas` : 'Listo para crear'}</span>
+        </div>
+      </div>
+    </section>` : '';
+  return companyPage('presupuestos', header('Presupuestos', o ? o.nombre : 'Todas tus obras', '', addBtn),
+    jobPicker() + hero +
+    filterBar('budget', [
+      ['all', `Todos · ${budgets.length}`],
+      ['borrador', `Sin mandar · ${draftCount}`],
+      ['enviado', `Mandados · ${sentCount}`],
+      ['aceptado', `Aceptados · ${accepted.length}`],
+    ], state.budgetFilter) +
     (list.map(p => `<a class="card card-press list-button" href="${esc(budgetPath(o.id, p.id))}">
-      ${row(p.numero, p.obra.nombre + ' · ' + shortDate(p.created_at), eur(budgetTotals(p).total), budgetLabel[p.estado], budgetClass[p.estado])}</a>`).join('') ||
-      empty('No hay presupuestos en este estado')) +
-    (o ? modalButton('presupuesto', 'Nuevo presupuesto', 'btn-lima btn-block') : noJobs()));
+      ${row(p.numero, `${p.partidas.length} ${p.partidas.length === 1 ? 'partida' : 'partidas'} · ${shortDate(p.created_at)}`, eur(budgetTotals(p).total), budgetLabel[p.estado], budgetClass[p.estado])}</a>`).join('') ||
+      (o ? empty('No hay presupuestos en este estado', 'Pulsa «+ Nuevo» arriba para generar uno en PDF con tus partidas.') : noJobs())));
 }
 
 function viewPresupuesto() {
@@ -763,7 +815,8 @@ function viewPresupuesto() {
     ${p.notas ? `<div class="card budget-detail-notes"><h2 class="row-title">Notas</h2><p>${esc(p.notas)}</p></div>` : ''}
     ${button('Descargar PDF', 'id="download-budget"', 'btn-lima btn-block')}
     ${navigator.share && navigator.canShare ? button('Compartir PDF', 'id="share-budget"', 'btn-ghost btn-block share-link') : ''}
-    ${p.estado !== 'aceptado' ? `<div class="btn-row">
+    ${p.estado !== 'aceptado' ? `${waLink('Consultar por WhatsApp', p.obra.cliente_telefono, budgetAsk(p.obra, p), 'btn-ghost btn-block btn-sm share-link')}
+      <div class="btn-row">
       ${button('Editar', 'id="edit-budget"')}
       ${button('Marcar como aceptado', 'id="mark-budget-accepted"')}</div>` : ''}`);
 }
@@ -968,28 +1021,54 @@ function viewCliente() {
     empty(IS_DEMO ? 'Consulta por WhatsApp' : 'Sin número de contacto', IS_DEMO
       ? 'Con tu cuenta, aquí aparece un botón que abre WhatsApp con el teléfono de tu empresa.'
       : 'La empresa aún no ha publicado un número de WhatsApp.'));
-  else body = (pending.length ? `<div class="pending-box"><div class="pending-title">Tienes ${pending.length} ${pending.length === 1 ? 'extra' : 'extras'} por confirmar</div>${pending.map(e => clientExtra(e, pendingBalance)).join('')}</div>` : '') +
-    (negocio.texto_bienvenida ? `<p class="card business-welcome">${esc(negocio.texto_bienvenida)}</p>` : '') +
-    `<div class="client-hero">${clientPhoto(hero, 'hero-img')}
-      <div class="client-hero-label"><span>${esc(hero?.fase || phaseName)}</span><span class="photo-count">${gallery.length} ${gallery.length === 1 ? 'foto' : 'fotos'}</span></div></div>
-    ${ordered.length ? `<div class="phase-block"><div class="phase-head"><div><div class="row-sub">Estado de la obra</div><div class="phase-now">${esc(phaseName)}</div></div>
-      <div class="phase-pct">${progressPct}%</div></div>
-      <div class="phase-dots" aria-hidden="true">${ordered.map(f => `<div class="phase-dot ${f.estado === 'hecha' ? 'done' : f === phase ? 'current' : ''}"></div>`).join('')}</div>
-      <div class="phase-sub"><span>${completed} ${completed === 1 ? 'paso terminado' : 'pasos terminados'} de ${ordered.length}</span>
-        <span>Siguiente: ${esc(next?.nombre || '—')}</span></div></div>` : ''}
-    ${(state.client.diario || []).length ? `<div class="section-label">Novedades de tu obra</div>
-      <div class="card diary-list">${diaryEntries(state.client.diario.slice(0, 5), false)}</div>` : ''}
-    ${ordered.length ? `<div class="section-label">Pasos de tu reforma</div><div class="card">${ordered.map(f =>
-      `<a class="phase-link" href="#/cliente/fase/${esc(f.id)}" aria-label="Ver ${esc(f.nombre)}">${row(f.nombre,
-        [shortDate(f.fecha), (f.fotos || []).length ? (f.fotos.length === 1 ? '1 foto' : f.fotos.length + ' fotos') : ''].filter(Boolean).join(' · '),
-        '', phaseLabel(f), f.estado === 'hecha' ? 'status-ok' : f.estado === 'en_curso' ? 'status-wait' : '')}<span class="phase-chevron" aria-hidden="true">›</span></a>`).join('')}</div>` : ''}`;
+  else {
+    const paidSum = cents(paymentTotal(pagos, true));
+    const totalSum = cents(paidSum + pendingBalance);
+    const paidPct = totalSum > 0 ? Math.round((paidSum / totalSum) * 100) : 0;
+    const bento = `<div class="client-bento" role="group" aria-label="Resumen rápido">
+      <a class="bento-tile card-press" href="#/cliente/fotos">
+        <span class="bento-label">Fotos</span>
+        <strong class="bento-value">${gallery.length}</strong>
+      </a>
+      <a class="bento-tile card-press ${pending.length ? 'is-alert' : ''}" href="#/cliente/extras">
+        <span class="bento-label">Extras</span>
+        <strong class="bento-value">${pending.length ? `${pending.length} sin OK` : (extras.length || 'Al día')}</strong>
+      </a>
+      <a class="bento-tile card-press" href="#/cliente/pagos">
+        <span class="bento-label">Pagos</span>
+        <strong class="bento-value">${totalSum > 0 ? `${paidPct}%` : '—'}</strong>
+      </a>
+    </div>`;
+    body = (pending.length ? `<div class="pending-box"><div class="pending-title">Tienes ${pending.length} ${pending.length === 1 ? 'extra' : 'extras'} por confirmar</div>${pending.map(e => clientExtra(e, pendingBalance)).join('')}</div>` : '') +
+      (negocio.texto_bienvenida ? `<p class="card business-welcome">${esc(negocio.texto_bienvenida)}</p>` : '') +
+      `<div class="client-hero">${clientPhoto(hero, 'hero-img')}
+        <div class="client-hero-label"><span>${esc(hero?.fase || phaseName)}</span><span class="photo-count">${gallery.length} ${gallery.length === 1 ? 'foto' : 'fotos'}</span></div></div>
+      ${ordered.length ? `<div class="phase-block"><div class="phase-head"><div><div class="row-sub">Estado de la obra</div><div class="phase-now">${esc(phaseName)}</div></div>
+        <div class="phase-pct">${progressPct}%</div></div>
+        <div class="phase-dots" aria-hidden="true">${ordered.map(f => `<div class="phase-dot ${f.estado === 'hecha' ? 'done' : f === phase ? 'current' : ''}"></div>`).join('')}</div>
+        <div class="phase-sub"><span>${completed} ${completed === 1 ? 'paso terminado' : 'pasos terminados'} de ${ordered.length}</span>
+          <span>Siguiente: ${esc(next?.nombre || '—')}</span></div></div>` : ''}
+      ${bento}
+      ${(state.client.diario || []).length ? `<div class="section-label">Novedades de tu obra</div>
+        <div class="card diary-list">${diaryEntries(state.client.diario.slice(0, 5), false)}</div>` : ''}
+      ${ordered.length ? `<div class="section-label">Pasos de tu reforma</div><div class="card">${ordered.map(f =>
+        `<a class="phase-link" href="#/cliente/fase/${esc(f.id)}" aria-label="Ver ${esc(f.nombre)}">${row(f.nombre,
+          [shortDate(f.fecha), (f.fotos || []).length ? (f.fotos.length === 1 ? '1 foto' : f.fotos.length + ' fotos') : ''].filter(Boolean).join(' · '),
+          '', phaseLabel(f), f.estado === 'hecha' ? 'status-ok' : f.estado === 'en_curso' ? 'status-wait' : '')}<span class="phase-chevron" aria-hidden="true">›</span></a>`).join('')}</div>` : ''}`;
+  }
 
+  const eta = deliveryBadge(obra.fecha_fin_prevista, isFinished);
   return `<div class="app-shell">${header(negocio.nombre, 'Seguimiento de obra', logo(negocio.nombre, negocio.logo_url))}
     <main class="page">
-      <div class="client-status-pill ${isFinished ? 'is-done' : ''}">${isFinished ? `${I.check} Obra terminada` : '<span class="live-dot" aria-hidden="true"></span> Obra en curso'}</div>
+      <div class="client-status-row">
+        <div class="client-status-pill ${isFinished ? 'is-done' : ''}">${isFinished ? `${I.check} Obra terminada` : '<span class="live-dot" aria-hidden="true"></span> Obra en curso'}</div>
+        ${eta ? `<span class="chip chip-${eta.cls === 'bad' ? 'danger' : eta.cls === 'warn' ? 'warn' : 'muted'} client-eta">${esc(eta.text)}</span>` : ''}
+      </div>
       <h2 class="client-title">${esc(obra.nombre)}</h2>
       <div class="chips">${obra.fecha_fin_prevista ? clientFact('Entrega prevista', shortDate(obra.fecha_fin_prevista)) : ''}${clientFact('Cliente', obra.cliente_nombre)}</div>
-      ${approvedExtrasCard(extras)}${feedback()}${state.message ? `<p class="login-message" role="status">${esc(state.message)}</p>` : ''}${body}</main>${nav(state.tab, links)}</div>`;
+      ${approvedExtrasCard(extras)}${feedback()}${state.message ? `<p class="login-message" role="status">${esc(state.message)}</p>` : ''}${body}
+      <footer class="client-footer"><span class="client-footer-brand">Obra<span>/</span>Clara</span> · Seguimiento compartido por ${esc(negocio.nombre)}</footer>
+    </main>${nav(state.tab, links)}</div>`;
 }
 
 function statusView(title, message, actionHtml = '') {
