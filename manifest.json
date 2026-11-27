@@ -1,0 +1,13 @@
+{
+  "name": "Obra Clara",
+  "short_name": "Obra Clara",
+  "description": "Seguimiento de obras, extras y cobros",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F4F1EA",
+  "theme_color": "#0E0D0C",
+  "lang": "es",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
